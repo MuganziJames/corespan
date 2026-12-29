@@ -1,7 +1,7 @@
 @import "tailwindcss";
 
 @theme inline {
-  /* CoreSpan Solutions Design System (from Stitch) */
+  /* Canonical Stitch Design System Tokens */
   --color-amber-highlight: #C47100;
   --color-aubergine-surface: #2C1126;
   --color-aubergine-elevated: #381B31;
@@ -34,7 +34,17 @@
   --color-light-error: #BA1A1A;
   --color-light-on-error: #FFFFFF;
 
-  /* Spacing tokens */
+  --color-dark-secondary: #FF897D;
+
+  /* Stitch Border Radius Scale */
+  --radius-sm: 6px;
+  --radius-DEFAULT: 10px;
+  --radius-md: 12px;
+  --radius-lg: 16px;
+  --radius-xl: 24px;
+  --radius-full: 9999px;
+
+  /* Stitch Spacing Scale */
   --spacing-gutter-xs: 4px;
   --spacing-gutter-sm: 8px;
   --spacing-gutter-md: 16px;
@@ -43,7 +53,7 @@
   --spacing-section: 64px;
   --spacing-page-margin: 24px;
 
-  /* Typography */
+  /* Stitch Typography Families */
   --font-sans: var(--font-inter), "Inter", -apple-system, BlinkMacSystemFont, sans-serif;
   --font-display: var(--font-inter), "Inter", sans-serif;
   --font-headline: var(--font-inter), "Inter", sans-serif;
@@ -51,7 +61,7 @@
   --font-body: var(--font-inter), "Inter", sans-serif;
   --font-label: var(--font-inter), "Inter", sans-serif;
 
-  /* Font sizes matching Stitch tokens */
+  /* Stitch Type Scale */
   --text-display-lg: 44px;
   --text-display-lg--line-height: 52px;
   --text-display-lg--letter-spacing: -0.75px;
@@ -116,7 +126,7 @@
   --text-label-sm--letter-spacing: 0.5px;
   --text-label-sm--font-weight: 600;
 
-  /* Shadows */
+  /* Stitch Soft Ambient Card Shadow */
   --shadow-card: 0 8px 30px rgba(44, 17, 38, 0.06);
 }
 
@@ -140,5 +150,35 @@ body {
   white-space: nowrap;
   direction: ltr;
   vertical-align: middle;
-  font-variation-settings: 'FILL' 0, 'wght' 400, 'GRAD' 0, 'opsz' 24;
+  font-variation-settings: "FILL" 0, "wght" 400, "GRAD" 0, "opsz" 24;
+}
+
+@keyframes marquee-scroll {
+  0% {
+    transform: translateX(0%);
+  }
+  100% {
+    transform: translateX(-50%);
+  }
+}
+
+.animate-marquee {
+  display: flex;
+  width: max-content;
+  animation: marquee-scroll 34s linear infinite;
+}
+
+.animate-marquee:hover {
+  animation-play-state: paused;
+}
+
+.marquee-mask {
+  mask-image: linear-gradient(to right, transparent 0%, black 10%, black 90%, transparent 100%);
+  -webkit-mask-image: linear-gradient(to right, transparent 0%, black 10%, black 90%, transparent 100%);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-marquee {
+    animation: none;
+  }
 }
