@@ -13,11 +13,19 @@ const inter = Inter({
 
 export const metadata: Metadata = {
   title: {
-    default: "CoreSpan Solutions — World-Class Product Design & Engineering",
-    template: "%s — CoreSpan Solutions",
+    default: "CoreSpan Technologies — Product Design & Engineering",
+    template: "%s — CoreSpan Technologies",
   },
   description:
-    "CoreSpan Solutions is a creative technology, product design, UX research, and web & mobile engineering studio crafting digital experiences that drive measurable growth and impact.",
+    "CoreSpan Technologies is a product design, UX research, and web, mobile & AI engineering studio crafting digital experiences that drive measurable growth and impact.",
+  icons: {
+    icon: [
+      { url: "/favicon.ico", sizes: "any" },
+      { url: "/images/corespan-mark.png", type: "image/png", sizes: "270x270" },
+    ],
+    shortcut: "/favicon.ico",
+    apple: "/images/corespan-mark.png",
+  },
 };
 
 export default function RootLayout({

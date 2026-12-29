@@ -7,13 +7,60 @@ interface CoreSpanRobotProps {
   className?: string;
 }
 
+interface Vec3 {
+  x: number;
+  y: number;
+  z: number;
+}
+
+interface Projected {
+  x: number;
+  y: number;
+  z: number;
+  scale: number;
+}
+
+function normalize(v: Vec3): Vec3 {
+  const len = Math.hypot(v.x, v.y, v.z) || 1;
+  return { x: v.x / len, y: v.y / len, z: v.z / len };
+}
+
+function dot(a: Vec3, b: Vec3): number {
+  return a.x * b.x + a.y * b.y + a.z * b.z;
+}
+
+// Studio 3-point lighting directions in camera space (+X right, +Y down, +Z viewer)
+const LIGHT_KEY = normalize({ x: -0.52, y: -0.64, z: 0.56 });
+const LIGHT_RIM = normalize({ x: 0.72, y: -0.44, z: -0.52 });
+const LIGHT_FILL = normalize({ x: 0.15, y: 0.88, z: 0.45 });
+const VIEW_DIR: Vec3 = { x: 0, y: 0, z: 1 };
+const HALF_KEY = normalize({
+  x: LIGHT_KEY.x + VIEW_DIR.x,
+  y: LIGHT_KEY.y + VIEW_DIR.y,
+  z: LIGHT_KEY.z + VIEW_DIR.z,
+});
+const HALF_RIM = normalize({
+  x: LIGHT_RIM.x + VIEW_DIR.x,
+  y: LIGHT_RIM.y + VIEW_DIR.y,
+  z: LIGHT_RIM.z + VIEW_DIR.z,
+});
+
 /**
- * Sculptural 3D-projected studio robot head with spring-damped 3-axis gimbal
- * tracking (yaw, pitch, roll), key-lit satin-obsidian spherical helmet, 2-ring
- * metallic neck bellows, recessed curved glass visor, studio softbox glare,
- * periodic blink, and a spherical 9x7 (+) LED matrix.
+ * Studio-realistic 3D-projected sculptural robot companion.
+ *
+ * Features:
+ * - Natural screen-space cursor tracking (mouse up -> looks up, mouse down -> looks down,
+ *   mouse left/right -> turns left/right) with spring-damped physical inertia.
+ * - True 3D perspective projection + multi-segment Blinn-Phong shaded ear-cup frustums
+ *   split cleanly across the exact spherical horizon plane (zero pop/clip glitch when turning).
+ * - Curved 3D spherical-cap recessed smoked glass visor with 9x7 (+) LED matrix,
+ *   periodic natural blink, dual studio softbox reflections, and click telemetry wave.
+ * - Brushed-aluminum twin articulated gimbal neck rings with dynamic helmet chin shadow.
  */
-export function CoreSpanRobot({ size = 340, className = "" }: CoreSpanRobotProps) {
+export function CoreSpanRobot({
+  size = 420,
+  className = "",
+}: CoreSpanRobotProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
 
@@ -42,26 +89,27 @@ export function CoreSpanRobot({ size = 340, className = "" }: CoreSpanRobotProps
 
     // Periodic natural blink timer
     let nextBlinkAt = performance.now() + 2600;
-    let blinkProgress = -1; // 0 -> 1 -> 0 over ~160ms
+    let blinkProgress = -1;
 
     const maxYaw = 0.56;
-    const maxPitch = 0.36;
+    const maxPitch = 0.38;
 
     function updatePointer(clientX: number, clientY: number) {
       if (!canvas || prefersReducedMotion) return;
       const rect = canvas.getBoundingClientRect();
       const cx = rect.left + rect.width / 2;
-      const cy = rect.top + rect.height * 0.44;
+      const cy = rect.top + rect.height * 0.43;
 
-      const dx = (clientX - cx) / Math.max(window.innerWidth * 0.4, 240);
-      const dy = (clientY - cy) / Math.max(window.innerHeight * 0.4, 220);
+      const dx = (clientX - cx) / Math.max(window.innerWidth * 0.38, 220);
+      const dy = (clientY - cy) / Math.max(window.innerHeight * 0.38, 200);
 
+      // +yaw = look right, +pitch = look down (matches screen coordinates!)
       targetYaw = Math.max(-1, Math.min(1, dx)) * maxYaw;
       targetPitch = Math.max(-1, Math.min(1, dy)) * maxPitch;
       lastMoveTime = performance.now();
 
       const dist = Math.hypot(clientX - cx, clientY - cy);
-      isHovering = dist < rect.width * 0.42;
+      isHovering = dist < rect.width * 0.45;
     }
 
     function onMouseMove(e: MouseEvent) {
@@ -90,14 +138,25 @@ export function CoreSpanRobot({ size = 340, className = "" }: CoreSpanRobotProps
     document.addEventListener("mouseleave", onMouseLeave);
     canvas.addEventListener("click", onClick);
 
-    function rotate3D(x: number, y: number, z: number, yAng: number, pAng: number) {
-      // Pitch around X
+    /**
+     * Right-handed screen-aligned rotation:
+     * +pAng pitches front (+Z) DOWNWARD (+Y on screen)
+     * -pAng pitches front (+Z) UPWARD (-Y on screen)
+     * +yAng yaws front (+Z) RIGHTWARD (+X on screen)
+     * -yAng yaws front (+Z) LEFTWARD (-X on screen)
+     */
+    function rotate3D(
+      x: number,
+      y: number,
+      z: number,
+      yAng: number,
+      pAng: number
+    ): Vec3 {
       const cp = Math.cos(pAng);
       const sp = Math.sin(pAng);
-      const y1 = y * cp - z * sp;
-      const z1 = y * sp + z * cp;
+      const y1 = y * cp + z * sp;
+      const z1 = -y * sp + z * cp;
 
-      // Yaw around Y
       const cy = Math.cos(yAng);
       const sy = Math.sin(yAng);
       const x2 = x * cy + z1 * sy;
@@ -106,60 +165,330 @@ export function CoreSpanRobot({ size = 340, className = "" }: CoreSpanRobotProps
       return { x: x2, y: y1, z: z2 };
     }
 
-    function drawEarModule(
-      c: CanvasRenderingContext2D,
+    function project3D(
+      p: Vec3,
+      cx: number,
+      cy: number,
+      focal: number
+    ): Projected {
+      const scale = focal / (focal - p.z);
+      return {
+        x: cx + p.x * scale,
+        y: cy + p.y * scale,
+        z: p.z,
+        scale,
+      };
+    }
+
+    function shadeDarkAluminum(n: Vec3): string {
+      const diffKey = Math.max(0, dot(n, LIGHT_KEY));
+      const diffFill = Math.max(0, dot(n, LIGHT_FILL));
+      const specKey = Math.pow(Math.max(0, dot(n, HALF_KEY)), 26);
+      const specRim = Math.pow(Math.max(0, dot(n, HALF_RIM)), 14);
+      const rim = Math.max(0, dot(n, LIGHT_RIM));
+
+      const base = 11 + diffKey * 34 + diffFill * 12 + rim * 20;
+      const spec = specKey * 135 + specRim * 58;
+      const r = Math.min(240, Math.round(base + spec * 0.98));
+      const g = Math.min(242, Math.round(base * 1.02 + spec * 1.0));
+      const b = Math.min(250, Math.round(base * 1.08 + spec * 1.05));
+      return `rgb(${r},${g},${b})`;
+    }
+
+    function shadeAnodizedCoral(n: Vec3): string {
+      const diffKey = Math.max(0, dot(n, LIGHT_KEY));
+      const diffFill = Math.max(0, dot(n, LIGHT_FILL));
+      const specKey = Math.pow(Math.max(0, dot(n, HALF_KEY)), 20);
+      const rim = Math.max(0, dot(n, LIGHT_RIM));
+
+      const r = Math.min(
+        255,
+        Math.round(138 + diffKey * 105 + diffFill * 20 + rim * 28 + specKey * 85)
+      );
+      const g = Math.min(
+        230,
+        Math.round(30 + diffKey * 58 + diffFill * 10 + rim * 16 + specKey * 95)
+      );
+      const b = Math.min(
+        210,
+        Math.round(14 + diffKey * 24 + diffFill * 8 + specKey * 75)
+      );
+      return `rgb(${r},${g},${b})`;
+    }
+
+    interface EarRingVertex {
+      world: Vec3;
+      proj: Projected;
+    }
+
+    interface EarGeometry {
+      side: -1 | 1;
+      rings: EarRingVertex[][];
+      capCenterWorld: Vec3;
+      capCenterProj: Projected;
+      outNormal: Vec3;
+      viewDot: number;
+    }
+
+    function buildEarGeometry(
       side: -1 | 1,
       cx: number,
       cy: number,
       R: number,
+      focal: number,
       yAng: number,
       pAng: number
-    ) {
-      const inner = rotate3D(side * R * 0.93, R * 0.05, 0, yAng, pAng);
-      const outer = rotate3D(side * R * 1.13, R * 0.05, 0, yAng, pAng);
-      const depthScale = 0.9 + (outer.z / R) * 0.12;
+    ): EarGeometry {
+      const segments = 96;
+      const yOffset = R * 0.035;
 
-      const midX = cx + (inner.x + outer.x) * 0.5;
-      const midY = cy + (inner.y + outer.y) * 0.5;
-      const podH = R * 0.47 * depthScale;
-      const podW = Math.max(R * 0.19, Math.abs(outer.x - inner.x) * 1.12);
+      // Physically tapered ear-cup profile embedded smoothly into sphere surface:
+      // Ring 0: Recessed socket collar seated inside sphere
+      // Ring 1: Outer dark anodized barrel edge
+      // Ring 2: Machined chamfer step into coral ring
+      // Ring 3: Domed coral-orange anodized rim outer edge
+      const profile = [
+        { x: side * R * 0.925, r: R * 0.272 },
+        { x: side * R * 1.072, r: R * 0.244 },
+        { x: side * R * 1.102, r: R * 0.222 },
+        { x: side * R * 1.132, r: R * 0.184 },
+      ];
+
+      const rings: EarRingVertex[][] = profile.map(({ x, r }) => {
+        const arr: EarRingVertex[] = [];
+        for (let i = 0; i < segments; i++) {
+          const a = (i / segments) * Math.PI * 2;
+          const ly = yOffset + Math.cos(a) * r;
+          const lz = Math.sin(a) * r;
+          const world = rotate3D(x, ly, lz, yAng, pAng);
+          arr.push({
+            world,
+            proj: project3D(world, cx, cy, focal),
+          });
+        }
+        return arr;
+      });
+
+      const capCenterWorld = rotate3D(side * R * 1.136, yOffset, 0, yAng, pAng);
+      const capCenterProj = project3D(capCenterWorld, cx, cy, focal);
+      const outNormal = normalize(rotate3D(side, 0, 0, yAng, pAng));
+      const toCam = normalize({
+        x: -capCenterWorld.x,
+        y: -capCenterWorld.y,
+        z: focal - capCenterWorld.z,
+      });
+      const viewDot = dot(outNormal, toCam);
+
+      return {
+        side,
+        rings,
+        capCenterWorld,
+        capCenterProj,
+        outNormal,
+        viewDot,
+      };
+    }
+
+    /**
+     * Renders one pass ("back" before helmet sphere, "front" after helmet sphere)
+     * of a 3D ear-cup assembly. Splitting quads continuously along the sphere's
+     * true perspective limb plane (zLimb = R^2 / focal) eliminates all turn glitches.
+     */
+    function drawEarPass(
+      c: CanvasRenderingContext2D,
+      ear: EarGeometry,
+      pass: "back" | "front",
+      zLimb: number,
+      R: number,
+      focal: number
+    ) {
+      const segments = ear.rings[0].length;
+      const bands: Array<{
+        rA: number;
+        rB: number;
+        material: "aluminum" | "coral";
+        slopeBias: number;
+      }> = [
+        { rA: 0, rB: 1, material: "aluminum", slopeBias: 0.14 },
+        { rA: 1, rB: 2, material: "aluminum", slopeBias: 0.55 },
+        { rA: 2, rB: 3, material: "coral", slopeBias: 0.62 },
+      ];
+
+      interface QuadDraw {
+        p0: Projected;
+        p1: Projected;
+        p2: Projected;
+        p3: Projected;
+        depth: number;
+        color: string;
+      }
+
+      const quads: QuadDraw[] = [];
+
+      for (const band of bands) {
+        const ringA = ear.rings[band.rA];
+        const ringB = ear.rings[band.rB];
+
+        for (let i = 0; i < segments; i++) {
+          const next = (i + 1) % segments;
+          const v00 = ringA[i];
+          const v01 = ringA[next];
+          const v11 = ringB[next];
+          const v10 = ringB[i];
+
+          // Classify against exact sphere horizon using the socket-side edge
+          const baseZ = (ear.rings[0][i].world.z + ear.rings[0][next].world.z) * 0.5;
+          const isFront = baseZ >= zLimb - R * 0.015;
+          if ((pass === "front") !== isFront) continue;
+
+          // Compute exact quad normal from 3D edges
+          const e1 = {
+            x: v01.world.x - v00.world.x,
+            y: v01.world.y - v00.world.y,
+            z: v01.world.z - v00.world.z,
+          };
+          const e2 = {
+            x: v10.world.x - v00.world.x,
+            y: v10.world.y - v00.world.y,
+            z: v10.world.z - v00.world.z,
+          };
+          // Cross product oriented outward from cylinder axis
+          let nx = e1.y * e2.z - e1.z * e2.y;
+          let ny = e1.z * e2.x - e1.x * e2.z;
+          let nz = e1.x * e2.y - e1.y * e2.x;
+          if (ear.side < 0) {
+            nx = -nx;
+            ny = -ny;
+            nz = -nz;
+          }
+          // Blend slightly with outward axial normal for smooth chamfer look
+          const n = normalize({
+            x: nx + ear.outNormal.x * band.slopeBias * 0.25,
+            y: ny + ear.outNormal.y * band.slopeBias * 0.25,
+            z: nz + ear.outNormal.z * band.slopeBias * 0.25,
+          });
+
+          const midWorld = {
+            x: (v00.world.x + v01.world.x + v11.world.x + v10.world.x) * 0.25,
+            y: (v00.world.y + v01.world.y + v11.world.y + v10.world.y) * 0.25,
+            z: (v00.world.z + v01.world.z + v11.world.z + v10.world.z) * 0.25,
+          };
+          const toCam = normalize({
+            x: -midWorld.x,
+            y: -midWorld.y,
+            z: focal - midWorld.z,
+          });
+          // Backface cull with tiny margin to keep silhouette airtight
+          if (dot(n, toCam) < -0.06) continue;
+
+          quads.push({
+            p0: v00.proj,
+            p1: v01.proj,
+            p2: v11.proj,
+            p3: v10.proj,
+            depth: midWorld.z,
+            color:
+              band.material === "coral"
+                ? shadeAnodizedCoral(n)
+                : shadeDarkAluminum(n),
+          });
+        }
+      }
+
+      // Painter's sort back-to-front inside this pass
+      quads.sort((a, b) => a.depth - b.depth);
 
       c.save();
-      c.translate(midX, midY);
-      c.rotate(pAng * side * 0.16);
+      c.lineJoin = "round";
+      for (const q of quads) {
+        c.fillStyle = q.color;
+        c.strokeStyle = q.color;
+        c.lineWidth = 0.85;
+        c.beginPath();
+        c.moveTo(q.p0.x, q.p0.y);
+        c.lineTo(q.p1.x, q.p1.y);
+        c.lineTo(q.p2.x, q.p2.y);
+        c.lineTo(q.p3.x, q.p3.y);
+        c.closePath();
+        c.fill();
+        c.stroke();
+      }
 
-      // Cylindrical satin-black metallic housing with horizon specular band
-      const bodyGrad = c.createLinearGradient(0, -podH / 2, 0, podH / 2);
-      bodyGrad.addColorStop(0, "#17181c");
-      bodyGrad.addColorStop(0.22, "#4b4e57");
-      bodyGrad.addColorStop(0.36, "#1f2025");
-      bodyGrad.addColorStop(0.72, "#08080a");
-      bodyGrad.addColorStop(1, "#25272d");
+      // Render outer coral-orange metallic end-cap disc whenever facing camera
+      if (pass === "front" && ear.viewDot > 0.01) {
+        const capRing = ear.rings[3];
+        const capCenter = ear.capCenterProj;
 
-      c.fillStyle = bodyGrad;
+        // Outer coral disc filled with radial anodized sheen
+        const capR = R * 0.22 * capCenter.scale;
+        const capGrad = c.createRadialGradient(
+          capCenter.x - capR * 0.28,
+          capCenter.y - capR * 0.34,
+          capR * 0.05,
+          capCenter.x,
+          capCenter.y,
+          capR * 1.15
+        );
+        capGrad.addColorStop(0, "#FF8A65");
+        capGrad.addColorStop(0.38, "#F24822");
+        capGrad.addColorStop(0.78, "#C2270E");
+        capGrad.addColorStop(1, "#7A1406");
+
+        c.fillStyle = capGrad;
+        c.beginPath();
+        for (let i = 0; i < capRing.length; i++) {
+          const pt = capRing[i].proj;
+          if (i === 0) c.moveTo(pt.x, pt.y);
+          else c.lineTo(pt.x, pt.y);
+        }
+        c.closePath();
+        c.fill();
+
+        // Crisp subtle brushed-metal inner ring detail on the ear-cap
+        c.strokeStyle = `rgba(255, 220, 200, ${Math.min(0.45, ear.viewDot * 0.6)})`;
+        c.lineWidth = 1;
+        c.stroke();
+
+        // Inner recessed dark acoustic micro-dot ring on cap face
+        c.beginPath();
+        for (let i = 0; i < capRing.length; i++) {
+          const pt = capRing[i].proj;
+          const ix = capCenter.x + (pt.x - capCenter.x) * 0.56;
+          const iy = capCenter.y + (pt.y - capCenter.y) * 0.56;
+          if (i === 0) c.moveTo(ix, iy);
+          else c.lineTo(ix, iy);
+        }
+        c.closePath();
+        c.strokeStyle = `rgba(90, 12, 4, ${Math.min(0.42, ear.viewDot * 0.55)})`;
+        c.lineWidth = 1.1;
+        c.stroke();
+      }
+      c.restore();
+    }
+
+    /**
+     * Paints a soft contact Ambient Occlusion shadow onto the helmet sphere
+     * directly around each ear socket so the ear looks machined into the shell.
+     */
+    function drawEarSocketAO(
+      c: CanvasRenderingContext2D,
+      ear: EarGeometry,
+      zLimb: number
+    ) {
+      if (ear.capCenterWorld.z < zLimb - 40) return;
+      const baseRing = ear.rings[0];
+      c.save();
       c.beginPath();
-      c.roundRect(-podW * 0.58, -podH / 2, podW * 1.16, podH, podH * 0.24);
+      for (let i = 0; i < baseRing.length; i++) {
+        const pt = baseRing[i].proj;
+        if (i === 0) c.moveTo(pt.x, pt.y);
+        else c.lineTo(pt.x, pt.y);
+      }
+      c.closePath();
+      c.shadowColor = "rgba(0, 0, 0, 0.85)";
+      c.shadowBlur = 14;
+      c.fillStyle = "rgba(0, 0, 0, 0.65)";
       c.fill();
-
-      // Subtle inner seam line
-      c.strokeStyle = "rgba(255,255,255,0.12)";
-      c.lineWidth = 1;
-      c.stroke();
-
-      // Vibrant coral-orange anodized end-cap (signature silhouette accent)
-      const capW = podW * 0.24;
-      const capH = podH * 0.78;
-      const capX = side > 0 ? podW * 0.44 : -podW * 0.44 - capW;
-      const capGrad = c.createLinearGradient(0, -capH / 2, 0, capH / 2);
-      capGrad.addColorStop(0, "#FF7652");
-      capGrad.addColorStop(0.45, "#F24423");
-      capGrad.addColorStop(1, "#A61C08");
-
-      c.fillStyle = capGrad;
-      c.beginPath();
-      c.roundRect(capX, -capH / 2, capW, capH, capW * 0.48);
-      c.fill();
-
       c.restore();
     }
 
@@ -169,101 +498,165 @@ export function CoreSpanRobot({ size = 340, className = "" }: CoreSpanRobotProps
       baseTopY: number,
       R: number,
       cssH: number,
-      yAng: number
+      yAng: number,
+      pAng: number
     ) {
       c.save();
-      const shiftX = yAng * R * 0.04;
+      const shiftX = yAng * R * 0.045;
+      const shiftY = pAng * R * 0.02;
 
-      // Lower sculptural bust shoulder fading seamlessly into #F9F9F9 page surface
+      // Sculptural matte-silver bust shoulder fading cleanly into #F9F9F9 surface
       const bustTopY = baseTopY + R * 0.34;
       const bustBotY = cssH * 0.99;
       const bustGrad = c.createLinearGradient(cx, bustTopY, cx, bustBotY);
-      bustGrad.addColorStop(0, "rgba(182, 184, 190, 0.78)");
-      bustGrad.addColorStop(0.45, "rgba(214, 216, 220, 0.45)");
-      bustGrad.addColorStop(0.85, "rgba(240, 241, 243, 0.14)");
+      bustGrad.addColorStop(0, "rgba(170, 174, 182, 0.85)");
+      bustGrad.addColorStop(0.38, "rgba(206, 209, 216, 0.52)");
+      bustGrad.addColorStop(0.78, "rgba(236, 238, 241, 0.16)");
       bustGrad.addColorStop(1, "rgba(249, 249, 249, 0)");
 
       c.fillStyle = bustGrad;
       c.beginPath();
-      c.moveTo(cx - R * 0.56 + shiftX * 0.4, bustTopY);
+      c.moveTo(cx - R * 0.54 + shiftX * 0.35, bustTopY);
       c.bezierCurveTo(
         cx - R * 0.68,
         bustTopY + R * 0.16,
-        cx - R * 0.98,
+        cx - R * 1.0,
         bustBotY - R * 0.08,
-        cx - R * 1.08,
+        cx - R * 1.1,
         bustBotY
       );
-      c.lineTo(cx + R * 1.08, bustBotY);
+      c.lineTo(cx + R * 1.1, bustBotY);
       c.bezierCurveTo(
-        cx + R * 0.98,
+        cx + R * 1.0,
         bustBotY - R * 0.08,
         cx + R * 0.68,
         bustTopY + R * 0.16,
-        cx + R * 0.56 + shiftX * 0.4,
+        cx + R * 0.54 + shiftX * 0.35,
         bustTopY
       );
       c.closePath();
       c.fill();
 
-      // Ring 2 (lower articulated metallic neck ring)
+      // Subtle top shoulder specular rim
+      const shoulderSpec = c.createLinearGradient(
+        cx - R * 0.6,
+        bustTopY,
+        cx + R * 0.6,
+        bustTopY
+      );
+      shoulderSpec.addColorStop(0, "rgba(255,255,255,0)");
+      shoulderSpec.addColorStop(0.42, "rgba(255,255,255,0.45)");
+      shoulderSpec.addColorStop(1, "rgba(255,255,255,0)");
+      c.strokeStyle = shoulderSpec;
+      c.lineWidth = 1.5;
+      c.beginPath();
+      c.moveTo(cx - R * 0.54 + shiftX * 0.35, bustTopY + 1);
+      c.lineTo(cx + R * 0.54 + shiftX * 0.35, bustTopY + 1);
+      c.stroke();
+
+      // Ring 2 (lower brushed-aluminum articulated ring)
       const r2W = R * 1.14;
-      const r2H = R * 0.18;
-      const r2Y = baseTopY + R * 0.19;
-      const r2Grad = c.createLinearGradient(cx - r2W / 2, r2Y, cx + r2W / 2, r2Y);
-      r2Grad.addColorStop(0, "#8f9299");
-      r2Grad.addColorStop(0.22, "#c8cbd2");
-      r2Grad.addColorStop(0.46, "#eef0f4");
-      r2Grad.addColorStop(0.74, "#9ea2aa");
-      r2Grad.addColorStop(1, "#72757c");
+      const r2H = R * 0.185;
+      const r2Y = baseTopY + R * 0.185;
+      const r2Grad = c.createLinearGradient(
+        cx - r2W / 2,
+        r2Y,
+        cx + r2W / 2,
+        r2Y
+      );
+      r2Grad.addColorStop(0, "#7c8089");
+      r2Grad.addColorStop(0.18, "#bec2ca");
+      r2Grad.addColorStop(0.42, "#f3f5f8");
+      r2Grad.addColorStop(0.68, "#9ea2ac");
+      r2Grad.addColorStop(0.9, "#6a6d75");
+      r2Grad.addColorStop(1, "#828690");
 
       c.fillStyle = r2Grad;
       c.beginPath();
-      c.roundRect(cx - r2W / 2 + shiftX * 0.5, r2Y, r2W, r2H, r2H * 0.48);
+      c.roundRect(cx - r2W / 2 + shiftX * 0.45, r2Y, r2W, r2H, r2H * 0.48);
       c.fill();
 
-      // Dark recessed shadow groove between ring 1 and ring 2
-      c.fillStyle = "rgba(18, 19, 23, 0.55)";
+      // Soft bottom drop shadow beneath Ring 2 clipped to bust shoulder silhouette
+      c.save();
+      c.beginPath();
+      c.moveTo(cx - R * 0.54 + shiftX * 0.35, bustTopY);
+      c.bezierCurveTo(
+        cx - R * 0.68,
+        bustTopY + R * 0.16,
+        cx - R * 1.0,
+        bustBotY - R * 0.08,
+        cx - R * 1.1,
+        bustBotY
+      );
+      c.lineTo(cx + R * 1.1, bustBotY);
+      c.bezierCurveTo(
+        cx + R * 1.0,
+        bustBotY - R * 0.08,
+        cx + R * 0.68,
+        bustTopY + R * 0.16,
+        cx + R * 0.54 + shiftX * 0.35,
+        bustTopY
+      );
+      c.closePath();
+      c.clip();
+      const r2UnderShadow = c.createLinearGradient(
+        cx,
+        r2Y + r2H * 0.7,
+        cx,
+        r2Y + r2H * 1.35
+      );
+      r2UnderShadow.addColorStop(0, "rgba(20, 22, 28, 0.34)");
+      r2UnderShadow.addColorStop(1, "rgba(20, 22, 28, 0)");
+      c.fillStyle = r2UnderShadow;
+      c.fillRect(cx - r2W * 0.6, r2Y + r2H - 4, r2W * 1.2, R * 0.16);
+      c.restore();
+
+      // Dark elastomer damper groove between Ring 1 and Ring 2
+      c.fillStyle = "#16181d";
       c.beginPath();
       c.roundRect(
         cx - r2W * 0.44 + shiftX * 0.6,
-        r2Y - R * 0.035,
+        r2Y - R * 0.04,
         r2W * 0.88,
-        R * 0.06,
+        R * 0.068,
         6
       );
       c.fill();
 
-      // Ring 1 (upper articulated charcoal-metallic collar directly under helmet)
+      // Ring 1 (upper titanium-charcoal collar directly beneath helmet)
       const r1W = R * 1.1;
       const r1H = R * 0.19;
-      const r1Y = baseTopY + R * 0.01;
-      const r1Grad = c.createLinearGradient(cx - r1W / 2, r1Y, cx + r1W / 2, r1Y);
-      r1Grad.addColorStop(0, "#4f5259");
-      r1Grad.addColorStop(0.24, "#8a8e96");
-      r1Grad.addColorStop(0.48, "#c2c5cc");
-      r1Grad.addColorStop(0.76, "#6d7078");
-      r1Grad.addColorStop(1, "#3f4147");
+      const r1Y = baseTopY + R * 0.005 + shiftY * 0.4;
+      const r1X = cx - r1W / 2 + shiftX * 0.72;
+      const r1Grad = c.createLinearGradient(r1X, r1Y, r1X + r1W, r1Y);
+      r1Grad.addColorStop(0, "#43464e");
+      r1Grad.addColorStop(0.22, "#878c96");
+      r1Grad.addColorStop(0.45, "#cfd3db");
+      r1Grad.addColorStop(0.72, "#676b74");
+      r1Grad.addColorStop(1, "#383b42");
 
-      c.fillStyle = r1Grad;
+      c.save();
       c.beginPath();
-      c.roundRect(cx - r1W / 2 + shiftX * 0.75, r1Y, r1W, r1H, r1H * 0.46);
+      c.roundRect(r1X, r1Y, r1W, r1H, r1H * 0.46);
+      c.fillStyle = r1Grad;
       c.fill();
+      c.clip();
 
-      // Cast shadow from spherical helmet chin onto Ring 1
+      // Dynamic cast shadow from spherical helmet chin clipped strictly inside Ring 1
       const chinShadow = c.createRadialGradient(
-        cx + shiftX,
-        baseTopY,
-        R * 0.1,
-        cx + shiftX,
-        baseTopY + R * 0.06,
+        cx + shiftX * 1.1,
+        baseTopY + shiftY,
+        R * 0.08,
+        cx + shiftX * 1.1,
+        baseTopY + R * 0.06 + shiftY,
         R * 0.62
       );
-      chinShadow.addColorStop(0, "rgba(5, 6, 8, 0.82)");
-      chinShadow.addColorStop(0.65, "rgba(5, 6, 8, 0.35)");
-      chinShadow.addColorStop(1, "rgba(5, 6, 8, 0)");
+      chinShadow.addColorStop(0, "rgba(4, 5, 8, 0.9)");
+      chinShadow.addColorStop(0.62, "rgba(4, 5, 8, 0.44)");
+      chinShadow.addColorStop(1, "rgba(4, 5, 8, 0)");
       c.fillStyle = chinShadow;
-      c.fillRect(cx - r1W / 2, r1Y - 4, r1W, r1H);
+      c.fillRect(r1X, r1Y, r1W, r1H);
+      c.restore();
 
       c.restore();
     }
@@ -273,8 +666,8 @@ export function CoreSpanRobot({ size = 340, className = "" }: CoreSpanRobotProps
 
       const dpr = Math.min(window.devicePixelRatio || 1, 2);
       const measuredW = containerRef.current?.clientWidth || size;
-      const cssW = Math.max(160, Math.round(measuredW));
-      const cssH = Math.round(cssW * 1.12);
+      const cssW = Math.max(180, Math.round(measuredW));
+      const cssH = Math.round(cssW * 1.1);
       if (canvas.width !== cssW * dpr || canvas.height !== cssH * dpr) {
         canvas.width = cssW * dpr;
         canvas.height = cssH * dpr;
@@ -284,13 +677,13 @@ export function CoreSpanRobot({ size = 340, className = "" }: CoreSpanRobotProps
       const idleSec = (now - lastMoveTime) / 1000;
       let goalY = targetYaw;
       let goalP = targetPitch;
-      if (!prefersReducedMotion && idleSec > 2.8) {
-        goalY = Math.sin(now * 0.0009) * 0.22 + Math.sin(now * 0.0021) * 0.06;
-        goalP = Math.cos(now * 0.0007) * 0.09;
+      if (!prefersReducedMotion && idleSec > 3.0) {
+        goalY = Math.sin(now * 0.00085) * 0.24 + Math.sin(now * 0.002) * 0.05;
+        goalP = Math.cos(now * 0.0007) * 0.1;
       }
 
-      // Spring-damper integration for physical weight & silky settle
-      const stiffness = 0.075;
+      // Smooth spring-damper for weighted mechanical tracking
+      const stiffness = 0.085;
       const damping = 0.74;
       yawVel = (yawVel + (goalY - yaw) * stiffness) * damping;
       pitchVel = (pitchVel + (goalP - pitch) * stiffness) * damping;
@@ -308,7 +701,6 @@ export function CoreSpanRobot({ size = 340, className = "" }: CoreSpanRobotProps
         blinkProgress += 0.09;
         if (blinkProgress >= 1) blinkProgress = -1;
       }
-      // Eyelid openness: 1 = open, 0.05 = closed at midpoint
       const blinkOpen =
         blinkProgress < 0
           ? 1
@@ -322,148 +714,237 @@ export function CoreSpanRobot({ size = 340, className = "" }: CoreSpanRobotProps
       const floatY = prefersReducedMotion ? 0 : Math.sin(now * 0.002) * 2.5;
       const cx = cssW / 2;
       const cy = cssH * 0.43 + floatY;
-      const R = cssW * 0.365;
-      const roll = -yaw * 0.11;
+      const R = cssW * 0.372;
+      const focal = R * 4.5;
+      // Exact perspective silhouette radius & limb Z plane of sphere of radius R
+      const rSphereProj = (R * focal) / Math.sqrt(focal * focal - R * R);
+      const zLimb = (R * R) / focal;
+      // Subtle gimbal head lean toward cursor direction
+      const roll = yaw * 0.065;
+
+      // Build both 3D ear geometries once per frame
+      const leftEar = buildEarGeometry(-1, cx, cy, R, focal, yaw, pitch);
+      const rightEar = buildEarGeometry(1, cx, cy, R, focal, yaw, pitch);
 
       ctx.save();
       ctx.scale(dpr, dpr);
       ctx.clearRect(0, 0, cssW, cssH);
 
-      // 1. Sculpted metallic neck rings & studio bust base
-      drawNeckPedestal(ctx, cx, cy + R * 0.86, R, cssH, yaw);
+      // 1. Sculpted metallic neck rings & studio pedestal
+      drawNeckPedestal(ctx, cx, cy + rSphereProj * 0.85, R, cssH, yaw, pitch);
 
-      // Apply subtle 3D head gimbal roll around neck pivot
+      // Apply subtle 3D gimbal roll around neck ball-joint pivot
       ctx.save();
-      ctx.translate(cx, cy + R * 0.65);
+      ctx.translate(cx, cy + rSphereProj * 0.66);
       ctx.rotate(roll);
-      ctx.translate(-cx, -(cy + R * 0.65));
+      ctx.translate(-cx, -(cy + rSphereProj * 0.66));
 
-      // 2. Far ear-pod behind sphere
-      const leftEarZ = rotate3D(-R, 0, 0, yaw, pitch).z;
-      const rightEarZ = rotate3D(R, 0, 0, yaw, pitch).z;
-      if (leftEarZ < 0) drawEarModule(ctx, -1, cx, cy, R, yaw, pitch);
-      if (rightEarZ < 0) drawEarModule(ctx, 1, cx, cy, R, yaw, pitch);
+      // 2. PASS A: Ear cylinder surfaces behind the spherical horizon
+      drawEarPass(ctx, leftEar, "back", zLimb, R, focal);
+      drawEarPass(ctx, rightEar, "back", zLimb, R, focal);
 
       // 3. Satin-anodized 3D spherical helmet shell
       ctx.save();
       ctx.beginPath();
-      ctx.arc(cx, cy, R, 0, Math.PI * 2);
+      ctx.arc(cx, cy, rSphereProj, 0, Math.PI * 2);
 
-      // Base deep charcoal-obsidian body gradient with studio upper-left key light
-      const keyX = cx - R * 0.38 - yaw * R * 0.18;
-      const keyY = cy - R * 0.42 - pitch * R * 0.18;
+      // Rich studio key-lit obsidian metallic gradient
+      const keyX = cx - rSphereProj * 0.36 - yaw * R * 0.14;
+      const keyY = cy - rSphereProj * 0.42 - pitch * R * 0.14;
       const shellGrad = ctx.createRadialGradient(
         keyX,
         keyY,
-        R * 0.04,
-        cx + R * 0.1,
-        cy + R * 0.12,
-        R * 1.22
+        rSphereProj * 0.03,
+        cx + rSphereProj * 0.1,
+        cy + rSphereProj * 0.12,
+        rSphereProj * 1.24
       );
-      shellGrad.addColorStop(0, "#858992");
-      shellGrad.addColorStop(0.16, "#464952");
-      shellGrad.addColorStop(0.38, "#1b1c21");
-      shellGrad.addColorStop(0.7, "#090a0c");
-      shellGrad.addColorStop(0.92, "#050507");
-      shellGrad.addColorStop(1, "#26282e");
+      shellGrad.addColorStop(0, "#9aa0ab");
+      shellGrad.addColorStop(0.14, "#51555f");
+      shellGrad.addColorStop(0.32, "#22242a");
+      shellGrad.addColorStop(0.62, "#0b0c0f");
+      shellGrad.addColorStop(0.88, "#050608");
+      shellGrad.addColorStop(1, "#2a2d35");
 
       ctx.fillStyle = shellGrad;
       ctx.fill();
       ctx.clip();
 
-      // Sweeping studio rim/brow sheen arc along upper-left contour
+      // Upper-left studio softbox contour sheen
       const browSheen = ctx.createRadialGradient(
-        cx - R * 0.32,
-        cy - R * 0.34,
-        R * 0.55,
-        cx - R * 0.15,
-        cy - R * 0.15,
-        R * 1.02
+        cx - rSphereProj * 0.34,
+        cy - rSphereProj * 0.36,
+        rSphereProj * 0.56,
+        cx - rSphereProj * 0.14,
+        cy - rSphereProj * 0.16,
+        rSphereProj * 1.03
       );
       browSheen.addColorStop(0, "rgba(255,255,255,0)");
-      browSheen.addColorStop(0.76, "rgba(255,255,255,0.14)");
-      browSheen.addColorStop(0.92, "rgba(255,255,255,0.04)");
+      browSheen.addColorStop(0.75, "rgba(255,255,255,0.16)");
+      browSheen.addColorStop(0.92, "rgba(255,255,255,0.05)");
       browSheen.addColorStop(1, "rgba(255,255,255,0)");
       ctx.fillStyle = browSheen;
-      ctx.fillRect(cx - R, cy - R, R * 2, R * 2);
+      ctx.fillRect(
+        cx - rSphereProj,
+        cy - rSphereProj,
+        rSphereProj * 2,
+        rSphereProj * 2
+      );
 
-      // Subtle bottom chin bounce reflection from metallic collar
-      const chinBounce = ctx.createLinearGradient(cx, cy + R * 0.55, cx, cy + R);
+      // Cool studio top-right rim edge light for crisp 3D depth separation
+      const rimGlow = ctx.createRadialGradient(
+        cx + rSphereProj * 0.55,
+        cy - rSphereProj * 0.45,
+        rSphereProj * 0.45,
+        cx,
+        cy,
+        rSphereProj * 1.04
+      );
+      rimGlow.addColorStop(0, "rgba(205, 218, 240, 0)");
+      rimGlow.addColorStop(0.84, "rgba(205, 218, 240, 0)");
+      rimGlow.addColorStop(0.97, "rgba(205, 218, 240, 0.22)");
+      rimGlow.addColorStop(1, "rgba(205, 218, 240, 0.06)");
+      ctx.fillStyle = rimGlow;
+      ctx.fillRect(
+        cx - rSphereProj,
+        cy - rSphereProj,
+        rSphereProj * 2,
+        rSphereProj * 2
+      );
+
+      // Bottom chin metallic bounce reflection from aluminum collar
+      const chinBounce = ctx.createLinearGradient(
+        cx,
+        cy + rSphereProj * 0.52,
+        cx,
+        cy + rSphereProj
+      );
       chinBounce.addColorStop(0, "rgba(255,255,255,0)");
-      chinBounce.addColorStop(1, "rgba(210,214,224,0.18)");
+      chinBounce.addColorStop(0.65, "rgba(180,188,200,0.09)");
+      chinBounce.addColorStop(1, "rgba(220,225,235,0.24)");
       ctx.fillStyle = chinBounce;
-      ctx.fillRect(cx - R, cy + R * 0.55, R * 2, R * 0.45);
+      ctx.fillRect(
+        cx - rSphereProj,
+        cy + rSphereProj * 0.52,
+        rSphereProj * 2,
+        rSphereProj * 0.48
+      );
 
-      // 4. Wide recessed curved visor housing
-      const vCenter = rotate3D(0, R * 0.03, R * 0.86, yaw, pitch);
-      const vx = cx + vCenter.x * 0.94;
-      const vy = cy + vCenter.y * 0.94;
-      const vRx = R * 0.77 * Math.cos(yaw * 0.48);
-      const vRy = R * 0.65 * Math.cos(pitch * 0.45);
+      // Ambient occlusion contact shadows around ear sockets on helmet surface
+      drawEarSocketAO(ctx, leftEar, zLimb);
+      drawEarSocketAO(ctx, rightEar, zLimb);
 
-      // Machined outer bezel lip (dark top inner shadow, crisp lower-left metallic catchlight)
+      // 4. True 3D spherical-cap recessed visor opening (curves natively with sphere!)
+      const visorSteps = 72;
+      const visorAngX = 0.8; // horizontal half-angle on sphere
+      const visorAngY = 0.68; // vertical half-angle on sphere
+
+      function buildVisorLoop(scaleMult: number): Projected[] {
+        const pts: Projected[] = [];
+        for (let i = 0; i < visorSteps; i++) {
+          const a = (i / visorSteps) * Math.PI * 2;
+          const ax = Math.cos(a) * visorAngX * scaleMult;
+          const ay = Math.sin(a) * visorAngY * scaleMult;
+          const ang = Math.hypot(ax, ay);
+          const sinA = Math.sin(ang);
+          const cosA = Math.cos(ang);
+          const ux = ang > 0 ? ax / ang : 0;
+          const uy = ang > 0 ? ay / ang : 0;
+          const lx = ux * sinA * R;
+          const ly = (uy * sinA + 0.03) * R;
+          const lz = cosA * R;
+          const w = rotate3D(lx, ly, lz, yaw, pitch);
+          pts.push(project3D(w, cx, cy, focal));
+        }
+        return pts;
+      }
+
+      const bezelLoop = buildVisorLoop(1.045);
+      const glassLoop = buildVisorLoop(1.0);
+
+      const vCenterWorld = rotate3D(0, R * 0.03, R * 0.98, yaw, pitch);
+      const vCenter = project3D(vCenterWorld, cx, cy, focal);
+      const vx = vCenter.x;
+      const vy = vCenter.y;
+      const vRadius = R * 0.78 * vCenter.scale;
+
+      // Machined titanium-black recessed visor bezel
       const bezelGrad = ctx.createLinearGradient(
         vx,
-        vy - vRy * 1.06,
+        vy - vRadius,
         vx,
-        vy + vRy * 1.06
+        vy + vRadius
       );
       bezelGrad.addColorStop(0, "#020203");
-      bezelGrad.addColorStop(0.55, "#15161a");
-      bezelGrad.addColorStop(1, "#4a4d55");
+      bezelGrad.addColorStop(0.48, "#16181e");
+      bezelGrad.addColorStop(0.85, "#424650");
+      bezelGrad.addColorStop(1, "#626774");
 
       ctx.fillStyle = bezelGrad;
       ctx.beginPath();
-      ctx.ellipse(vx, vy, vRx * 1.035, vRy * 1.04, 0, 0, Math.PI * 2);
+      for (let i = 0; i < bezelLoop.length; i++) {
+        if (i === 0) ctx.moveTo(bezelLoop[i].x, bezelLoop[i].y);
+        else ctx.lineTo(bezelLoop[i].x, bezelLoop[i].y);
+      }
+      ctx.closePath();
       ctx.fill();
 
-      // Visor interior glass cavity
+      // Visor curved smoked-glass interior cavity
       ctx.save();
       ctx.beginPath();
-      ctx.ellipse(vx, vy, vRx, vRy, 0, 0, Math.PI * 2);
+      for (let i = 0; i < glassLoop.length; i++) {
+        if (i === 0) ctx.moveTo(glassLoop[i].x, glassLoop[i].y);
+        else ctx.lineTo(glassLoop[i].x, glassLoop[i].y);
+      }
+      ctx.closePath();
 
       const glassBase = ctx.createRadialGradient(
         vx,
         vy,
-        R * 0.05,
+        R * 0.06,
         vx,
         vy,
-        vRx * 1.08
+        vRadius * 1.08
       );
-      glassBase.addColorStop(0, "#170b09");
-      glassBase.addColorStop(0.58, "#090607");
+      glassBase.addColorStop(0, "#190b09");
+      glassBase.addColorStop(0.55, "#090607");
       glassBase.addColorStop(1, "#020203");
       ctx.fillStyle = glassBase;
       ctx.fill();
       ctx.clip();
 
-      // Warm sub-surface LED bloom inside visor cavity
+      // Warm internal LED sub-surface optical scatter
       const cavityBloom = ctx.createRadialGradient(
-        vx + yaw * R * 0.16,
-        vy + pitch * R * 0.16,
+        vx + yaw * R * 0.14,
+        vy + pitch * R * 0.14,
         2,
         vx,
         vy,
-        vRx * 0.95
+        vRadius * 0.96
       );
       cavityBloom.addColorStop(
         0,
-        `rgba(242, 68, 35, ${0.22 + hoverAmt * 0.1})`
+        `rgba(242, 68, 35, ${0.24 + hoverAmt * 0.1})`
       );
-      cavityBloom.addColorStop(0.6, "rgba(140, 24, 12, 0.08)");
+      cavityBloom.addColorStop(0.58, "rgba(140, 24, 12, 0.09)");
       cavityBloom.addColorStop(1, "rgba(0, 0, 0, 0)");
       ctx.fillStyle = cavityBloom;
-      ctx.fillRect(vx - vRx, vy - vRy, vRx * 2, vRy * 2);
+      ctx.fillRect(
+        cx - rSphereProj,
+        cy - rSphereProj,
+        rSphereProj * 2,
+        rSphereProj * 2
+      );
 
-      // 5. Spherical 9x7 (+) LED Matrix extending cleanly right to the visor rim
+      // 5. Spherical 9x7 (+) LED Matrix seated inside the curved dome
       const colsHalf = 4;
       const rowsHalf = 3;
-      const stepTheta = 0.205;
-      const stepPhi = 0.205;
-      const pulseBreathe = 0.9 + Math.sin(now * 0.003) * 0.1;
+      const stepTheta = 0.2;
+      const stepPhi = 0.2;
+      const pulseBreathe = 0.91 + Math.sin(now * 0.003) * 0.09;
+      const ledDepthR = R * 0.945;
 
       for (let row = -rowsHalf; row <= rowsHalf; row++) {
-        // Blink shutter: rows further from vertical center extinguish first during blink
         const rowNorm = Math.abs(row) / (rowsHalf + 0.5);
         if (rowNorm > blinkOpen * 1.05) continue;
 
@@ -471,54 +952,52 @@ export function CoreSpanRobot({ size = 340, className = "" }: CoreSpanRobotProps
           const theta = col * stepTheta;
           const phi = row * stepPhi;
 
-          const sx = Math.sin(theta) * Math.cos(phi) * R * 0.97;
-          const sy = Math.sin(phi) * R * 0.97;
-          const sz = Math.cos(theta) * Math.cos(phi) * R * 0.97;
+          const sx = Math.sin(theta) * Math.cos(phi) * ledDepthR;
+          const sy = Math.sin(phi) * ledDepthR + R * 0.025;
+          const sz = Math.cos(theta) * Math.cos(phi) * ledDepthR;
 
-          // Parallax: LED array sits slightly inside glass dome and tracks cursor keenly
-          const p = rotate3D(sx, sy, sz, yaw * 1.06, pitch * 1.06);
-          if (p.z <= R * 0.12) continue;
+          const pWorld = rotate3D(sx, sy, sz, yaw * 1.04, pitch * 1.04);
+          if (pWorld.z <= R * 0.14) continue;
 
-          const facing = Math.max(0, p.z / R);
-          const px = cx + p.x;
-          const py = cy + p.y + R * 0.025;
+          const proj = project3D(pWorld, cx, cy, focal);
+          const facing = Math.max(0, pWorld.z / ledDepthR);
 
-          // Gaze hotspot boost: LEDs aligned with look vector shine brightest
+          // Gaze hotspot aligns cleanly with natural look direction
           const gazeDist = Math.hypot(
             col * 0.22 - yaw * 0.55,
             row * 0.22 - pitch * 0.55
           );
-          const gazeBoost = Math.max(0, 1 - gazeDist * 0.85) * 0.28;
+          const gazeBoost = Math.max(0, 1 - gazeDist * 0.85) * 0.3;
 
-          // Click ripple wave
+          // Interactive click telemetry wave (teal-emerald)
           let ripple = 0;
           if (pulseWave >= 0) {
             const d = Math.abs(Math.hypot(col, row) * 0.42 - pulseWave);
-            if (d < 0.48) ripple = (1 - d / 0.48) * 0.85;
+            if (d < 0.48) ripple = (1 - d / 0.48) * 0.88;
           }
 
           const alpha = Math.min(
             1,
             (0.32 + facing * 0.62 + gazeBoost) * pulseBreathe + ripple * 0.45
           );
-          const arm = (3.3 + facing * 2.35 + ripple * 1.4) * (cssW / 320);
+          const arm =
+            (3.2 + facing * 2.25 + ripple * 1.35) * (cssW / 340) * proj.scale;
 
           ctx.save();
-          ctx.translate(px, py);
-          // Slight foreshortening tilt near spherical edges
+          ctx.translate(proj.x, proj.y);
           ctx.scale(0.72 + facing * 0.28, (0.72 + facing * 0.28) * blinkOpen);
 
           const isRippleTeal = ripple > 0.38;
           ctx.shadowColor = isRippleTeal
-            ? `rgba(18, 184, 134, ${alpha * 0.9})`
-            : `rgba(255, 68, 32, ${alpha * 0.85})`;
-          ctx.shadowBlur = (7 + hoverAmt * 4) * (cssW / 320);
+            ? `rgba(18, 184, 134, ${alpha * 0.92})`
+            : `rgba(255, 68, 32, ${alpha * 0.86})`;
+          ctx.shadowBlur = (7.5 + hoverAmt * 4) * (cssW / 340);
           ctx.strokeStyle = isRippleTeal
             ? `rgba(45, 226, 172, ${alpha})`
-            : `rgba(255, ${Math.round(82 + gazeBoost * 95)}, ${Math.round(
-                52 + gazeBoost * 45
+            : `rgba(255, ${Math.round(86 + gazeBoost * 92)}, ${Math.round(
+                54 + gazeBoost * 45
               )}, ${alpha})`;
-          ctx.lineWidth = Math.max(1.3, 1.95 * (cssW / 320));
+          ctx.lineWidth = Math.max(1.35, 1.9 * (cssW / 340));
           ctx.lineCap = "round";
 
           ctx.beginPath();
@@ -528,13 +1007,12 @@ export function CoreSpanRobot({ size = 340, className = "" }: CoreSpanRobotProps
           ctx.lineTo(0, arm);
           ctx.stroke();
 
-          // Tiny hot filament center dot for crisp physical LED realism
-          if (facing > 0.72) {
+          if (facing > 0.7) {
             ctx.fillStyle = isRippleTeal
-              ? `rgba(210, 255, 240, ${alpha * 0.75})`
-              : `rgba(255, 210, 190, ${alpha * 0.65})`;
+              ? `rgba(210, 255, 240, ${alpha * 0.78})`
+              : `rgba(255, 218, 198, ${alpha * 0.68})`;
             ctx.beginPath();
-            ctx.arc(0, 0, Math.max(0.75, 1.05 * (cssW / 320)), 0, Math.PI * 2);
+            ctx.arc(0, 0, Math.max(0.8, 1.05 * (cssW / 340)), 0, Math.PI * 2);
             ctx.fill();
           }
 
@@ -542,54 +1020,72 @@ export function CoreSpanRobot({ size = 340, className = "" }: CoreSpanRobotProps
         }
       }
 
-      // 6. Inner visor edge vignette (sells deep curved smoked glass thickness)
+      // 6. Smoked glass inner rim depth vignette
       const vignette = ctx.createRadialGradient(
         vx,
         vy,
-        vRx * 0.62,
+        vRadius * 0.56,
         vx,
         vy,
-        vRx * 1.02
+        vRadius * 1.06
       );
       vignette.addColorStop(0, "rgba(0,0,0,0)");
-      vignette.addColorStop(0.75, "rgba(0,0,0,0.28)");
-      vignette.addColorStop(1, "rgba(0,0,0,0.78)");
+      vignette.addColorStop(0.72, "rgba(0,0,0,0.32)");
+      vignette.addColorStop(1, "rgba(0,0,0,0.84)");
       ctx.fillStyle = vignette;
-      ctx.fillRect(vx - vRx * 1.05, vy - vRy * 1.05, vRx * 2.1, vRy * 2.1);
-
-      // 7. Crisp curved studio softbox reflection on upper-right glass dome (like Hailespace!)
-      const glareX = vx + vRx * 0.36 - yaw * R * 0.24;
-      const glareY = vy - vRy * 0.28 - pitch * R * 0.2;
-      const glareGrad = ctx.createRadialGradient(
-        glareX,
-        glareY,
-        1,
-        glareX,
-        glareY,
-        vRx * 0.56
+      ctx.fillRect(
+        cx - rSphereProj,
+        cy - rSphereProj,
+        rSphereProj * 2,
+        rSphereProj * 2
       );
-      glareGrad.addColorStop(0, "rgba(255, 255, 255, 0.92)");
-      glareGrad.addColorStop(0.18, "rgba(255, 255, 255, 0.52)");
-      glareGrad.addColorStop(0.45, "rgba(255, 255, 255, 0.14)");
-      glareGrad.addColorStop(1, "rgba(255, 255, 255, 0)");
+
+      // 7. Dual realistic curved glass studio reflections
+      // Primary crisp upper-right softbox specular (curved sapphire dome gleam)
+      const glareX = vx + vRadius * 0.28 - yaw * R * 0.16;
+      const glareY = vy - vRadius * 0.24 - pitch * R * 0.16;
 
       ctx.save();
       ctx.translate(glareX, glareY);
-      ctx.rotate(0.42);
+      ctx.rotate(0.46);
+      const glareGrad = ctx.createRadialGradient(0, 0, 1, 0, 0, vRadius * 0.44);
+      glareGrad.addColorStop(0, "rgba(255, 255, 255, 0.88)");
+      glareGrad.addColorStop(0.18, "rgba(255, 255, 255, 0.46)");
+      glareGrad.addColorStop(0.48, "rgba(255, 255, 255, 0.12)");
+      glareGrad.addColorStop(1, "rgba(255, 255, 255, 0)");
       ctx.fillStyle = glareGrad;
       ctx.beginPath();
-      ctx.ellipse(0, 0, vRx * 0.36, vRy * 0.48, 0, 0, Math.PI * 2);
+      ctx.ellipse(0, 0, vRadius * 0.3, vRadius * 0.42, 0, 0, Math.PI * 2);
       ctx.fill();
       ctx.restore();
 
-      ctx.restore(); // end visor glass clip
+      // Secondary subtle lower-left fill reflection across the glass curve
+      const secX = vx - vRadius * 0.42 - yaw * R * 0.12;
+      const secY = vy + vRadius * 0.34 - pitch * R * 0.12;
+      const secGrad = ctx.createRadialGradient(
+        secX,
+        secY,
+        1,
+        secX,
+        secY,
+        vRadius * 0.34
+      );
+      secGrad.addColorStop(0, "rgba(220, 230, 255, 0.22)");
+      secGrad.addColorStop(0.5, "rgba(220, 230, 255, 0.06)");
+      secGrad.addColorStop(1, "rgba(220, 230, 255, 0)");
+      ctx.fillStyle = secGrad;
+      ctx.beginPath();
+      ctx.arc(secX, secY, vRadius * 0.34, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.restore(); // end visor clip
       ctx.restore(); // end helmet sphere clip
 
-      // 8. Near ear-pod in front of sphere
-      if (leftEarZ >= 0) drawEarModule(ctx, -1, cx, cy, R, yaw, pitch);
-      if (rightEarZ >= 0) drawEarModule(ctx, 1, cx, cy, R, yaw, pitch);
+      // 8. PASS B: Ear cylinder surfaces + anodized coral end-caps in front of horizon
+      drawEarPass(ctx, leftEar, "front", zLimb, R, focal);
+      drawEarPass(ctx, rightEar, "front", zLimb, R, focal);
 
-      ctx.restore(); // end head roll
+      ctx.restore(); // end gimbal roll
       ctx.restore(); // end dpr scale
 
       rafId = window.requestAnimationFrame(render);
@@ -609,8 +1105,8 @@ export function CoreSpanRobot({ size = 340, className = "" }: CoreSpanRobotProps
   return (
     <div
       ref={containerRef}
-      className={`relative inline-flex items-center justify-center select-none aspect-[1/1.12] ${
-        className || "w-[220px] sm:w-[270px] lg:w-[330px]"
+      className={`relative inline-flex items-center justify-center select-none aspect-[1/1.1] ${
+        className || "w-[260px] sm:w-[320px] lg:w-[420px]"
       }`}
     >
       <canvas

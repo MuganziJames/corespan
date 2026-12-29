@@ -122,9 +122,9 @@ export default function HomePage() {
 
         <div className="relative max-w-6xl mx-auto px-5 sm:px-gutter-lg pt-8 pb-10 sm:pt-14 sm:pb-12 lg:pt-20 lg:pb-14">
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 sm:gap-10 lg:gap-8 items-center">
-            {/* Robot: Centered above headline on mobile, anchored right on desktop */}
+            {/* Robot: Centered above headline on mobile, commanding sculptural right anchor on desktop */}
             <div className="lg:col-span-5 lg:order-last flex items-center justify-center">
-              <CoreSpanRobot className="w-[205px] sm:w-[260px] lg:w-[330px]" />
+              <CoreSpanRobot className="w-[265px] sm:w-[330px] lg:w-[420px] xl:w-[450px]" />
             </div>
 
             {/* Typography & Actions */}
