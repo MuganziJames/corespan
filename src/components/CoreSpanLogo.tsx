@@ -22,7 +22,7 @@ export function CoreSpanLogo({ variant = "horizontal" }: CoreSpanLogoProps) {
         <img
           src="/images/corespan-logo.png"
           alt="CoreSpan Technologies"
-          className="h-10 w-auto object-contain"
+          className="h-9 sm:h-10 w-auto object-contain"
         />
       </div>
     );
@@ -34,7 +34,7 @@ export function CoreSpanLogo({ variant = "horizontal" }: CoreSpanLogoProps) {
       <img
         src="/images/corespan-logo.png"
         alt="CoreSpan Technologies"
-        className="h-9 md:h-10 w-auto object-contain"
+        className="h-7 sm:h-9 md:h-10 w-auto object-contain"
       />
     </div>
   );

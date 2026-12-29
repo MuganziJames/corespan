@@ -4,12 +4,20 @@ export function LetsTalkCTA() {
   return (
     <section className="w-full bg-light-surface pt-section">
       <div className="max-w-4xl mx-auto px-gutter-lg flex flex-col items-center text-center gap-gutter-lg">
-        <span
-          className="material-symbols-outlined text-display-md text-light-on-surface"
+        <svg
+          width="36"
+          height="36"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="1.6"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          className="text-light-on-surface"
           aria-hidden="true"
         >
-          chat_bubble_outline
-        </span>
+          <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
+        </svg>
         <h2 className="font-display text-display-md-mobile md:text-display-md text-amber-highlight">
           Let&apos;s Talk
         </h2>

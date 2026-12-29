@@ -14,6 +14,7 @@ interface CoreSpanRobotProps {
  * periodic blink, and a spherical 9x7 (+) LED matrix.
  */
 export function CoreSpanRobot({ size = 340, className = "" }: CoreSpanRobotProps) {
+  const containerRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
 
   useEffect(() => {
@@ -271,8 +272,9 @@ export function CoreSpanRobot({ size = 340, className = "" }: CoreSpanRobotProps
       if (!canvas || !ctx) return;
 
       const dpr = Math.min(window.devicePixelRatio || 1, 2);
-      const cssW = size;
-      const cssH = Math.round(size * 1.12);
+      const measuredW = containerRef.current?.clientWidth || size;
+      const cssW = Math.max(160, Math.round(measuredW));
+      const cssH = Math.round(cssW * 1.12);
       if (canvas.width !== cssW * dpr || canvas.height !== cssH * dpr) {
         canvas.width = cssW * dpr;
         canvas.height = cssH * dpr;
@@ -499,7 +501,7 @@ export function CoreSpanRobot({ size = 340, className = "" }: CoreSpanRobotProps
             1,
             (0.32 + facing * 0.62 + gazeBoost) * pulseBreathe + ripple * 0.45
           );
-          const arm = (3.3 + facing * 2.35 + ripple * 1.4) * (size / 320);
+          const arm = (3.3 + facing * 2.35 + ripple * 1.4) * (cssW / 320);
 
           ctx.save();
           ctx.translate(px, py);
@@ -510,13 +512,13 @@ export function CoreSpanRobot({ size = 340, className = "" }: CoreSpanRobotProps
           ctx.shadowColor = isRippleTeal
             ? `rgba(18, 184, 134, ${alpha * 0.9})`
             : `rgba(255, 68, 32, ${alpha * 0.85})`;
-          ctx.shadowBlur = (7 + hoverAmt * 4) * (size / 320);
+          ctx.shadowBlur = (7 + hoverAmt * 4) * (cssW / 320);
           ctx.strokeStyle = isRippleTeal
             ? `rgba(45, 226, 172, ${alpha})`
             : `rgba(255, ${Math.round(82 + gazeBoost * 95)}, ${Math.round(
                 52 + gazeBoost * 45
               )}, ${alpha})`;
-          ctx.lineWidth = Math.max(1.45, 1.95 * (size / 320));
+          ctx.lineWidth = Math.max(1.3, 1.95 * (cssW / 320));
           ctx.lineCap = "round";
 
           ctx.beginPath();
@@ -532,7 +534,7 @@ export function CoreSpanRobot({ size = 340, className = "" }: CoreSpanRobotProps
               ? `rgba(210, 255, 240, ${alpha * 0.75})`
               : `rgba(255, 210, 190, ${alpha * 0.65})`;
             ctx.beginPath();
-            ctx.arc(0, 0, Math.max(0.8, 1.05 * (size / 320)), 0, Math.PI * 2);
+            ctx.arc(0, 0, Math.max(0.75, 1.05 * (cssW / 320)), 0, Math.PI * 2);
             ctx.fill();
           }
 
@@ -606,15 +608,16 @@ export function CoreSpanRobot({ size = 340, className = "" }: CoreSpanRobotProps
 
   return (
     <div
-      className={`relative inline-flex items-center justify-center select-none ${className}`}
-      style={{ width: size, height: Math.round(size * 1.12) }}
+      ref={containerRef}
+      className={`relative inline-flex items-center justify-center select-none aspect-[1/1.12] ${
+        className || "w-[220px] sm:w-[270px] lg:w-[330px]"
+      }`}
     >
       <canvas
         ref={canvasRef}
         role="img"
         aria-label="Interactive CoreSpan 3D robot companion tracking your cursor"
-        style={{ width: size, height: Math.round(size * 1.12) }}
-        className="cursor-pointer block"
+        className="w-full h-full cursor-pointer block"
       />
     </div>
   );

@@ -48,7 +48,7 @@ export function CaseStudiesGrid() {
   let runningIndex = 0;
 
   return (
-    <div className="max-w-6xl mx-auto px-gutter-lg">
+    <div className="max-w-6xl mx-auto px-5 sm:px-gutter-lg">
       {/* Left-Aligned Swiss Filter Strip (No Boxed Tabs) */}
       <div
         role="tablist"
@@ -126,35 +126,35 @@ export function CaseStudiesGrid() {
                       className="group border-t border-light-on-surface/15 pt-6 flex flex-col"
                     >
                       {/* Top Row: Number + Crisp Product Name + Tagline */}
-                      <div className="flex items-start gap-4 mb-3.5">
+                      <div className="flex items-start gap-3 sm:gap-4 mb-3.5">
                         <span className="font-mono text-[13px] text-light-outline tabular-nums mt-1.5 shrink-0">
                           {num}
                         </span>
 
                         <div className="min-w-0 flex-1">
-                          <div className="flex items-baseline justify-between gap-3">
+                          <div className="flex flex-col sm:flex-row sm:items-baseline sm:justify-between gap-1 sm:gap-3">
                             <Link
                               href={`/projects/${project.slug}`}
-                              className="focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary rounded-sm"
+                              className="focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary rounded-sm w-fit"
                             >
-                              <h3 className="font-display text-[22px] md:text-[24px] font-bold tracking-[-0.02em] leading-snug text-light-on-surface group-hover:opacity-70 transition-opacity">
+                              <h3 className="font-display text-[21px] md:text-[24px] font-bold tracking-[-0.02em] leading-snug text-light-on-surface group-hover:opacity-70 transition-opacity">
                                 {project.shortName}
                               </h3>
                             </Link>
 
-                            <span className="font-label text-[11px] uppercase tracking-[0.1em] text-light-outline shrink-0">
+                            <span className="font-label text-[11px] uppercase tracking-[0.09em] text-light-outline">
                               {project.metric}
                             </span>
                           </div>
 
-                          <p className="font-body text-[14.5px] font-medium text-light-on-surface mt-1 leading-snug">
+                          <p className="font-body text-[14.5px] font-medium text-light-on-surface mt-1.5 leading-snug">
                             {project.tagline}
                           </p>
                         </div>
                       </div>
 
-                      {/* Body Paragraph (Indented cleanly to align with Product Name) */}
-                      <div className="pl-8 flex-1 flex flex-col">
+                      {/* Body Paragraph */}
+                      <div className="pl-0 sm:pl-8 flex-1 flex flex-col">
                         <p className="font-body text-[14.5px] leading-[1.68] text-light-on-surface-variant mb-5 text-pretty">
                           {project.summary}
                         </p>
@@ -172,7 +172,7 @@ export function CaseStudiesGrid() {
                         </div>
 
                         {/* Clean Hairline Footer Actions */}
-                        <div className="mt-auto pt-3.5 border-t border-light-on-surface/8 flex items-center justify-between gap-4">
+                        <div className="mt-auto pt-3.5 border-t border-light-on-surface/8 flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
                           <div className="flex items-center gap-5 shrink-0">
                             <Link
                               href={`/projects/${project.slug}`}
