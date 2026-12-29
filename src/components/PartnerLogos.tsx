@@ -1,4 +1,5 @@
 import { PARTNER_LOGOS } from "@/data/siteData";
+import { StudioIcon } from "@/components/StudioIcon";
 
 function PartnerLogoItem({
   partner,
@@ -38,9 +39,7 @@ function PartnerLogoItem({
   if (partner.style === "icon-small") {
     return (
       <div className="flex items-center justify-center gap-gutter-xs text-light-on-surface-variant shrink-0 px-gutter-lg select-none">
-        <span className="material-symbols-outlined text-title-md" aria-hidden="true">
-          {partner.icon}
-        </span>
+        {partner.icon && <StudioIcon name={partner.icon} className="w-4 h-4 shrink-0" />}
         <span className="font-label text-label-md tracking-wider">{partner.name}</span>
       </div>
     );
@@ -48,9 +47,7 @@ function PartnerLogoItem({
 
   return (
     <div className="flex items-center justify-center gap-gutter-xs text-light-on-surface-variant shrink-0 px-gutter-lg select-none">
-      <span className="material-symbols-outlined text-title-lg" aria-hidden="true">
-        {partner.icon}
-      </span>
+      {partner.icon && <StudioIcon name={partner.icon} className="w-5 h-5 shrink-0" />}
       <span className="font-label text-label-lg tracking-wider">
         {partner.name}
       </span>

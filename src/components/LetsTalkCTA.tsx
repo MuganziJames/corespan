@@ -34,6 +34,8 @@ export function LetsTalkCTA() {
           <img
             src="/images/hero_team_illustration.jpg"
             alt="CoreSpan Solutions studio team illustration"
+            loading="lazy"
+            decoding="async"
             className="w-full h-44 object-contain object-bottom mix-blend-multiply"
           />
         </div>

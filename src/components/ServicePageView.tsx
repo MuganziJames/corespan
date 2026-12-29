@@ -5,6 +5,7 @@ import { PartnerLogos } from "@/components/PartnerLogos";
 import { CaseStudyCard } from "@/components/CaseStudyCard";
 import { TestimonialsCarousel } from "@/components/TestimonialsCarousel";
 import { LetsTalkCTA } from "@/components/LetsTalkCTA";
+import { StudioIcon } from "@/components/StudioIcon";
 
 interface ServicePageViewProps {
   config: ServiceDetailConfig;
@@ -22,12 +23,7 @@ export function ServicePageView({ config }: ServicePageViewProps) {
         <div className="max-w-5xl mx-auto px-gutter-lg flex flex-col items-center text-center gap-gutter-lg">
           <div className="max-w-3xl flex flex-col items-center gap-gutter-lg">
             <div className="inline-flex items-center gap-gutter-sm px-gutter-md py-gutter-xs rounded-full bg-light-surface-container-lowest border border-light-outline-variant shadow-sm">
-              <span
-                className="material-symbols-outlined text-title-md text-light-primary"
-                aria-hidden="true"
-              >
-                verified
-              </span>
+              <StudioIcon name="verified" className="w-4 h-4 text-light-primary shrink-0" />
               <span className="font-label text-label-md text-light-on-surface">
                 {config.badgeText}
               </span>
@@ -101,12 +97,7 @@ export function ServicePageView({ config }: ServicePageViewProps) {
                 <div
                   className={`w-14 h-14 rounded-full bg-light-surface-container-lowest ${item.iconColorClass} flex items-center justify-center shadow-sm`}
                 >
-                  <span
-                    className="material-symbols-outlined text-headline-md"
-                    aria-hidden="true"
-                  >
-                    {item.icon}
-                  </span>
+                  <StudioIcon name={item.icon} className="w-6 h-6" />
                 </div>
                 <h3 className="font-title text-title-md text-light-on-tertiary-container">
                   {item.title}

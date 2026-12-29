@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
+import { StudioIcon } from "@/components/StudioIcon";
 
 export function ContactForm() {
   const [submitted, setSubmitted] = useState(false);
@@ -21,9 +22,7 @@ export function ContactForm() {
     return (
       <div className="bg-light-surface-container-lowest rounded-lg p-gutter-xl shadow-card border border-light-outline-variant flex flex-col items-start gap-gutter-md">
         <div className="w-11 h-11 rounded-full bg-light-tertiary-container text-light-on-tertiary-container flex items-center justify-center">
-          <span className="material-symbols-outlined text-headline-md" aria-hidden="true">
-            check_circle
-          </span>
+          <StudioIcon name="check_circle" className="w-6 h-6" />
         </div>
         <h3 className="font-headline text-headline-md text-light-on-surface">
           Thank you, {fullName || "there"} — we&apos;ve received your inquiry.

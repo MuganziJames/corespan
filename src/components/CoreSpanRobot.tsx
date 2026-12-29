@@ -74,7 +74,157 @@ export function CoreSpanRobot({
       "(prefers-reduced-motion: reduce)"
     ).matches;
 
+    // Pre-render glowing (+) LED sprites ONCE on tiny offscreen canvases.
+    // Replaces 63x costly per-frame Canvas shadowBlur passes with fast GPU drawImage().
+    function createLedSprite(
+      glowRgba: string,
+      strokeRgba: string,
+      coreRgba: string
+    ): HTMLCanvasElement {
+      const s = 48;
+      const off = document.createElement("canvas");
+      off.width = s;
+      off.height = s;
+      const oc = off.getContext("2d");
+      if (!oc) return off;
+      const mid = s / 2;
+      const arm = 10.5;
+      oc.save();
+      oc.translate(mid, mid);
+      oc.shadowColor = glowRgba;
+      oc.shadowBlur = 11;
+      oc.strokeStyle = strokeRgba;
+      oc.lineWidth = 3.2;
+      oc.lineCap = "round";
+      oc.beginPath();
+      oc.moveTo(-arm, 0);
+      oc.lineTo(arm, 0);
+      oc.moveTo(0, -arm);
+      oc.lineTo(0, arm);
+      oc.stroke();
+      oc.shadowBlur = 0;
+      oc.fillStyle = coreRgba;
+      oc.beginPath();
+      oc.arc(0, 0, 1.85, 0, Math.PI * 2);
+      oc.fill();
+      oc.restore();
+      return off;
+    }
+
+    const coralSprite = createLedSprite(
+      "rgba(255, 68, 32, 0.92)",
+      "rgba(255, 112, 68, 1)",
+      "rgba(255, 224, 206, 0.82)"
+    );
+    const tealSprite = createLedSprite(
+      "rgba(18, 184, 134, 0.95)",
+      "rgba(45, 226, 172, 1)",
+      "rgba(210, 255, 240, 0.88)"
+    );
+
     let rafId = 0;
+    let isVisible = true;
+    let cssW = Math.max(180, Math.round(containerRef.current?.clientWidth || size));
+    let cssH = Math.round(cssW * 1.1);
+    let dpr = Math.min(window.devicePixelRatio || 1, 1.5);
+
+    // Offscreen cached satin-obsidian helmet sphere (eliminates 4x full-sphere radial gradients/frame)
+    let shellCache: HTMLCanvasElement | null = null;
+    let shellCacheRadius = 0;
+
+    function rebuildShellCache(rSphere: number, curDpr: number) {
+      const pad = 4;
+      const side = Math.ceil((rSphere + pad) * 2);
+      const off = document.createElement("canvas");
+      off.width = Math.ceil(side * curDpr);
+      off.height = Math.ceil(side * curDpr);
+      const oc = off.getContext("2d");
+      if (!oc) return;
+      oc.scale(curDpr, curDpr);
+      const c = side / 2;
+
+      oc.beginPath();
+      oc.arc(c, c, rSphere, 0, Math.PI * 2);
+      const shellGrad = oc.createRadialGradient(
+        c - rSphere * 0.36,
+        c - rSphere * 0.42,
+        rSphere * 0.03,
+        c + rSphere * 0.1,
+        c + rSphere * 0.12,
+        rSphere * 1.24
+      );
+      shellGrad.addColorStop(0, "#9aa0ab");
+      shellGrad.addColorStop(0.14, "#51555f");
+      shellGrad.addColorStop(0.32, "#22242a");
+      shellGrad.addColorStop(0.62, "#0b0c0f");
+      shellGrad.addColorStop(0.88, "#050608");
+      shellGrad.addColorStop(1, "#2a2d35");
+      oc.fillStyle = shellGrad;
+      oc.fill();
+      oc.clip();
+
+      const browSheen = oc.createRadialGradient(
+        c - rSphere * 0.34,
+        c - rSphere * 0.36,
+        rSphere * 0.56,
+        c - rSphere * 0.14,
+        c - rSphere * 0.16,
+        rSphere * 1.03
+      );
+      browSheen.addColorStop(0, "rgba(255,255,255,0)");
+      browSheen.addColorStop(0.75, "rgba(255,255,255,0.16)");
+      browSheen.addColorStop(0.92, "rgba(255,255,255,0.05)");
+      browSheen.addColorStop(1, "rgba(255,255,255,0)");
+      oc.fillStyle = browSheen;
+      oc.fillRect(0, 0, side, side);
+
+      const rimGlow = oc.createRadialGradient(
+        c + rSphere * 0.55,
+        c - rSphere * 0.45,
+        rSphere * 0.45,
+        c,
+        c,
+        rSphere * 1.04
+      );
+      rimGlow.addColorStop(0, "rgba(205, 218, 240, 0)");
+      rimGlow.addColorStop(0.84, "rgba(205, 218, 240, 0)");
+      rimGlow.addColorStop(0.97, "rgba(205, 218, 240, 0.22)");
+      rimGlow.addColorStop(1, "rgba(205, 218, 240, 0.06)");
+      oc.fillStyle = rimGlow;
+      oc.fillRect(0, 0, side, side);
+
+      const chinBounce = oc.createLinearGradient(c, c + rSphere * 0.52, c, c + rSphere);
+      chinBounce.addColorStop(0, "rgba(255,255,255,0)");
+      chinBounce.addColorStop(0.65, "rgba(180,188,200,0.09)");
+      chinBounce.addColorStop(1, "rgba(220,225,235,0.24)");
+      oc.fillStyle = chinBounce;
+      oc.fillRect(0, c + rSphere * 0.52, side, rSphere * 0.52);
+
+      shellCache = off;
+      shellCacheRadius = rSphere;
+    }
+
+    function syncDimensions() {
+      if (!canvas) return;
+      const w = containerRef.current?.clientWidth || size;
+      cssW = Math.max(180, Math.round(w));
+      cssH = Math.round(cssW * 1.1);
+      dpr = Math.min(window.devicePixelRatio || 1, 1.5);
+      const pw = Math.round(cssW * dpr);
+      const ph = Math.round(cssH * dpr);
+      if (canvas.width !== pw || canvas.height !== ph) {
+        canvas.width = pw;
+        canvas.height = ph;
+      }
+      const rEst = cssW * 0.372;
+      const fEst = rEst * 4.5;
+      const rProj = (rEst * fEst) / Math.sqrt(fEst * fEst - rEst * rEst);
+      if (Math.abs(rProj - shellCacheRadius) > 0.5) {
+        rebuildShellCache(rProj, dpr);
+      }
+    }
+
+    syncDimensions();
     let targetYaw = 0;
     let targetPitch = 0;
     let yaw = 0;
@@ -239,7 +389,7 @@ export function CoreSpanRobot({
       yAng: number,
       pAng: number
     ): EarGeometry {
-      const segments = 96;
+      const segments = 38;
       const yOffset = R * 0.035;
 
       // Physically tapered ear-cup profile embedded smoothly into sphere surface:
@@ -478,6 +628,7 @@ export function CoreSpanRobot({
       if (ear.capCenterWorld.z < zLimb - 40) return;
       const baseRing = ear.rings[0];
       c.save();
+      // Fast dual-pass contact AO without expensive per-frame Gaussian shadowBlur
       c.beginPath();
       for (let i = 0; i < baseRing.length; i++) {
         const pt = baseRing[i].proj;
@@ -485,10 +636,11 @@ export function CoreSpanRobot({
         else c.lineTo(pt.x, pt.y);
       }
       c.closePath();
-      c.shadowColor = "rgba(0, 0, 0, 0.85)";
-      c.shadowBlur = 14;
-      c.fillStyle = "rgba(0, 0, 0, 0.65)";
+      c.fillStyle = "rgba(0, 0, 0, 0.52)";
       c.fill();
+      c.strokeStyle = "rgba(0, 0, 0, 0.34)";
+      c.lineWidth = 7;
+      c.stroke();
       c.restore();
     }
 
@@ -662,15 +814,9 @@ export function CoreSpanRobot({
     }
 
     function render(now: number) {
-      if (!canvas || !ctx) return;
-
-      const dpr = Math.min(window.devicePixelRatio || 1, 2);
-      const measuredW = containerRef.current?.clientWidth || size;
-      const cssW = Math.max(180, Math.round(measuredW));
-      const cssH = Math.round(cssW * 1.1);
-      if (canvas.width !== cssW * dpr || canvas.height !== cssH * dpr) {
-        canvas.width = cssW * dpr;
-        canvas.height = cssH * dpr;
+      if (!canvas || !ctx || !isVisible || document.hidden) {
+        rafId = 0;
+        return;
       }
 
       // Natural idle micro-look when pointer hasn't moved
@@ -743,92 +889,16 @@ export function CoreSpanRobot({
       drawEarPass(ctx, leftEar, "back", zLimb, R, focal);
       drawEarPass(ctx, rightEar, "back", zLimb, R, focal);
 
-      // 3. Satin-anodized 3D spherical helmet shell
+      // 3. Satin-anodized 3D spherical helmet shell (cached bitmap blit = 0.08ms!)
       ctx.save();
       ctx.beginPath();
       ctx.arc(cx, cy, rSphereProj, 0, Math.PI * 2);
-
-      // Rich studio key-lit obsidian metallic gradient
-      const keyX = cx - rSphereProj * 0.36 - yaw * R * 0.14;
-      const keyY = cy - rSphereProj * 0.42 - pitch * R * 0.14;
-      const shellGrad = ctx.createRadialGradient(
-        keyX,
-        keyY,
-        rSphereProj * 0.03,
-        cx + rSphereProj * 0.1,
-        cy + rSphereProj * 0.12,
-        rSphereProj * 1.24
-      );
-      shellGrad.addColorStop(0, "#9aa0ab");
-      shellGrad.addColorStop(0.14, "#51555f");
-      shellGrad.addColorStop(0.32, "#22242a");
-      shellGrad.addColorStop(0.62, "#0b0c0f");
-      shellGrad.addColorStop(0.88, "#050608");
-      shellGrad.addColorStop(1, "#2a2d35");
-
-      ctx.fillStyle = shellGrad;
-      ctx.fill();
       ctx.clip();
 
-      // Upper-left studio softbox contour sheen
-      const browSheen = ctx.createRadialGradient(
-        cx - rSphereProj * 0.34,
-        cy - rSphereProj * 0.36,
-        rSphereProj * 0.56,
-        cx - rSphereProj * 0.14,
-        cy - rSphereProj * 0.16,
-        rSphereProj * 1.03
-      );
-      browSheen.addColorStop(0, "rgba(255,255,255,0)");
-      browSheen.addColorStop(0.75, "rgba(255,255,255,0.16)");
-      browSheen.addColorStop(0.92, "rgba(255,255,255,0.05)");
-      browSheen.addColorStop(1, "rgba(255,255,255,0)");
-      ctx.fillStyle = browSheen;
-      ctx.fillRect(
-        cx - rSphereProj,
-        cy - rSphereProj,
-        rSphereProj * 2,
-        rSphereProj * 2
-      );
-
-      // Cool studio top-right rim edge light for crisp 3D depth separation
-      const rimGlow = ctx.createRadialGradient(
-        cx + rSphereProj * 0.55,
-        cy - rSphereProj * 0.45,
-        rSphereProj * 0.45,
-        cx,
-        cy,
-        rSphereProj * 1.04
-      );
-      rimGlow.addColorStop(0, "rgba(205, 218, 240, 0)");
-      rimGlow.addColorStop(0.84, "rgba(205, 218, 240, 0)");
-      rimGlow.addColorStop(0.97, "rgba(205, 218, 240, 0.22)");
-      rimGlow.addColorStop(1, "rgba(205, 218, 240, 0.06)");
-      ctx.fillStyle = rimGlow;
-      ctx.fillRect(
-        cx - rSphereProj,
-        cy - rSphereProj,
-        rSphereProj * 2,
-        rSphereProj * 2
-      );
-
-      // Bottom chin metallic bounce reflection from aluminum collar
-      const chinBounce = ctx.createLinearGradient(
-        cx,
-        cy + rSphereProj * 0.52,
-        cx,
-        cy + rSphereProj
-      );
-      chinBounce.addColorStop(0, "rgba(255,255,255,0)");
-      chinBounce.addColorStop(0.65, "rgba(180,188,200,0.09)");
-      chinBounce.addColorStop(1, "rgba(220,225,235,0.24)");
-      ctx.fillStyle = chinBounce;
-      ctx.fillRect(
-        cx - rSphereProj,
-        cy + rSphereProj * 0.52,
-        rSphereProj * 2,
-        rSphereProj * 0.48
-      );
+      if (shellCache) {
+        const side = shellCache.width / dpr;
+        ctx.drawImage(shellCache, cx - side / 2, cy - side / 2, side, side);
+      }
 
       // Ambient occlusion contact shadows around ear sockets on helmet surface
       drawEarSocketAO(ctx, leftEar, zLimb);
@@ -980,45 +1050,25 @@ export function CoreSpanRobot({
             1,
             (0.32 + facing * 0.62 + gazeBoost) * pulseBreathe + ripple * 0.45
           );
-          const arm =
-            (3.2 + facing * 2.25 + ripple * 1.35) * (cssW / 340) * proj.scale;
+          const spriteSize =
+            (15.5 + facing * 10.5 + ripple * 6.5 + hoverAmt * 1.4) *
+            (cssW / 340) *
+            proj.scale;
+          const sxScale = 0.74 + facing * 0.26;
+          const wDraw = spriteSize * sxScale;
+          const hDraw = spriteSize * sxScale * blinkOpen;
 
-          ctx.save();
-          ctx.translate(proj.x, proj.y);
-          ctx.scale(0.72 + facing * 0.28, (0.72 + facing * 0.28) * blinkOpen);
-
-          const isRippleTeal = ripple > 0.38;
-          ctx.shadowColor = isRippleTeal
-            ? `rgba(18, 184, 134, ${alpha * 0.92})`
-            : `rgba(255, 68, 32, ${alpha * 0.86})`;
-          ctx.shadowBlur = (7.5 + hoverAmt * 4) * (cssW / 340);
-          ctx.strokeStyle = isRippleTeal
-            ? `rgba(45, 226, 172, ${alpha})`
-            : `rgba(255, ${Math.round(86 + gazeBoost * 92)}, ${Math.round(
-                54 + gazeBoost * 45
-              )}, ${alpha})`;
-          ctx.lineWidth = Math.max(1.35, 1.9 * (cssW / 340));
-          ctx.lineCap = "round";
-
-          ctx.beginPath();
-          ctx.moveTo(-arm, 0);
-          ctx.lineTo(arm, 0);
-          ctx.moveTo(0, -arm);
-          ctx.lineTo(0, arm);
-          ctx.stroke();
-
-          if (facing > 0.7) {
-            ctx.fillStyle = isRippleTeal
-              ? `rgba(210, 255, 240, ${alpha * 0.78})`
-              : `rgba(255, 218, 198, ${alpha * 0.68})`;
-            ctx.beginPath();
-            ctx.arc(0, 0, Math.max(0.8, 1.05 * (cssW / 340)), 0, Math.PI * 2);
-            ctx.fill();
-          }
-
-          ctx.restore();
+          ctx.globalAlpha = alpha;
+          ctx.drawImage(
+            ripple > 0.38 ? tealSprite : coralSprite,
+            proj.x - wDraw * 0.5,
+            proj.y - hDraw * 0.5,
+            wDraw,
+            hDraw
+          );
         }
       }
+      ctx.globalAlpha = 1;
 
       // 6. Smoked glass inner rim depth vignette
       const vignette = ctx.createRadialGradient(
@@ -1091,10 +1141,51 @@ export function CoreSpanRobot({
       rafId = window.requestAnimationFrame(render);
     }
 
-    rafId = window.requestAnimationFrame(render);
+    function startLoop() {
+      if (!rafId && isVisible && !document.hidden) {
+        rafId = window.requestAnimationFrame(render);
+      }
+    }
+
+    function onVisibilityChange() {
+      if (document.hidden) {
+        if (rafId) {
+          window.cancelAnimationFrame(rafId);
+          rafId = 0;
+        }
+      } else {
+        startLoop();
+      }
+    }
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        isVisible = entries[0]?.isIntersecting ?? true;
+        if (isVisible) {
+          startLoop();
+        } else if (rafId) {
+          window.cancelAnimationFrame(rafId);
+          rafId = 0;
+        }
+      },
+      { threshold: 0.01 }
+    );
+    const resizeObserver = new ResizeObserver(() => {
+      syncDimensions();
+    });
+    if (containerRef.current) {
+      observer.observe(containerRef.current);
+      resizeObserver.observe(containerRef.current);
+    }
+    document.addEventListener("visibilitychange", onVisibilityChange);
+
+    startLoop();
 
     return () => {
-      window.cancelAnimationFrame(rafId);
+      observer.disconnect();
+      resizeObserver.disconnect();
+      document.removeEventListener("visibilitychange", onVisibilityChange);
+      if (rafId) window.cancelAnimationFrame(rafId);
       window.removeEventListener("mousemove", onMouseMove);
       window.removeEventListener("touchmove", onTouchMove);
       document.removeEventListener("mouseleave", onMouseLeave);

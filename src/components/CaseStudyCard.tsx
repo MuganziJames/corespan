@@ -20,6 +20,8 @@ export function CaseStudyCard({
         <img
           src={study.image}
           alt={study.imageAlt}
+          loading="lazy"
+          decoding="async"
           className="w-full h-full object-cover transition-transform duration-250 ease-out group-hover:scale-[1.02]"
         />
       </div>
